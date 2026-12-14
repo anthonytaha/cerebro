@@ -6,6 +6,28 @@ from types import MappingProxyType
 from uuid import UUID, uuid4
 
 
+class MemoryType(StrEnum):
+    EVENT = "event"
+    PERSONA = "persona"
+    RELATIONSHIP = "relationship"
+
+class EdgeType(StrEnum):
+    PREREQUISITE = "prerequisite"
+    ASSOCIATION = "association"
+
+@dataclass(frozen=True)
+class Edge:
+    source: UUID
+    target: UUID
+    edge_type: EdgeType
+    weight: float | None = None
+
+    def __post_init__(self):
+        if self.edge_type == EdgeType.ASSOCIATION and self.weight == None:
+            raise ValueError("Association edges require weights.")
+        if self.source == self.target:
+            raise ValueError("Source and Target UUID's must be different.")
+
 @dataclass(frozen=True)
 class Observation:
     id: UUID = field(default_factory=uuid4, init=False)
@@ -32,10 +54,22 @@ class Claim:
     subject: str
     predicate: str
     object: str
+    confidence: float
     valid_from: datetime | None 
     observation_id: UUID
     references: tuple[Reference, ...] = ()
+    
+    def __post_init__(self):
+        if not 0 <= self.confidence <= 1:
+            raise ValueError("Confidence must be between 0 and 1")
 
+    def is_confirmed(
+        self,
+        belief: "Belief",
+        max_entropy: float,
+        min_confidence: float = 0.6
+    ) -> bool:
+        return self.confidence >= min_confidence and belief.entropy() <= max_entropy
 @dataclass(frozen=True)
 class Belief:
     subject: str
@@ -75,8 +109,19 @@ class Belief:
 
     def entropy(self) -> float:
         return -fsum([p_n * log2(p_n) for p_n in self.distribution.values() if p_n > 0])
-        
-                
+
+@dataclass(frozen=True)
+class Entity:
+    id: UUID = field(default_factory=uuid4, init=False)
+    content: str
+    memory_type: MemoryType
+    confidence: float
+    embedding: tuple[float, ...] | None = None
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def __post_init__(self):
+        if not 0 <= self.confidence <= 1:
+            raise ValueError("Confidence must be between 0 and 1")             
 
 def bayesian_update(
     prior: dict[str, float],
