@@ -150,3 +150,41 @@ def bayesian_update(
         weights[key] /= sum_weights
     return weights
 
+def cosine_similarity(
+    a: tuple[float, ...],
+    b: tuple[float, ...]
+) -> float:
+    return sum(a_i * b_i for a_i, b_i in zip(a,b, strict=True)) / ((sum(a_i**2 for a_i in a) ** 0.5) * (sum(b_i**2 for b_i in b) ** 0.5)) 
+
+class MemoryGraph:
+    def __init__(self, similarity_threshold: float = 0.4):
+        self._nodes: dict[UUID, Entity] = {}
+        self._edges: dict[tuple[UUID, UUID, EdgeType], Edge] = {}
+        self. similarity_threshold = similarity_threshold
+    def add_entity(self, entity: Entity) -> None:
+        self._nodes[entity.id] = entity
+        self._associate(entity)
+    def add_edge(self,edge: Edge) -> None:
+        if edge.edge_type == EdgeType.ASSOCIATION:
+            source, target = sorted((edge.source, edge.target))
+        else:
+            source, target = edge.source, edge.target
+        key = (source, target, edge.edge_type)
+        self._edges[key] = edge
+    def incoming(self, entity_id: UUID) -> set[Edge]:
+        return {e for e in self._edges.values() if e.edge_type == EdgeType.PREREQUISITE and e.target == entity_id}
+    def outgoing(self, entity_id: UUID) -> set[Edge]:
+        return {e for e in self._edges.values() if e.edge_type == EdgeType.PREREQUISITE and e.source == entity_id}
+    def get_entity(self, entity_id: UUID) -> Entity:
+        return self._nodes[entity_id]
+    def _associate(self, entity: Entity) -> None:
+        if entity.embedding is None:
+            return
+        for n_i in self._nodes.values():
+            if n_i.id == entity.id or n_i.embedding is None:
+                continue
+            c_s = cosine_similarity(entity.embedding,n_i.embedding)
+            if c_s >= self.similarity_threshold:
+                self.add_edge(Edge(entity.id, n_i.id, EdgeType.ASSOCIATION, c_s))
+    def associations(self, entity_id: UUID) -> set[Edge]:
+        return {e for e in self._edges.values() if e.edge_type == EdgeType.ASSOCIATION and (e.source == entity_id or e.target == entity_id)}
