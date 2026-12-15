@@ -34,10 +34,6 @@ Return current or historical beliefs with evidence. Allow callers to ask what Ce
 
 Support exact lookup and semantic search. Rank matching memories and follow graph links for related context.
 
-## Build order
-
-Start in memory with structured input and exact lookup. Then add persistence, embeddings, graph retrieval and extraction through replaceable adapters.
-
 ## Acceptance tests
 
 - The same overlapping residences produce a dispute under a single-residence rule and two accepted homes under a multiple-residence rule, regardless of arrival order.

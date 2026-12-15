@@ -160,6 +160,7 @@ class MemoryGraph:
     def __init__(self, similarity_threshold: float = 0.4):
         self._nodes: dict[UUID, Entity] = {}
         self._edges: dict[tuple[UUID, UUID, EdgeType], Edge] = {}
+        self._dirty: set[UUID] = set()
         self. similarity_threshold = similarity_threshold
     def add_entity(self, entity: Entity) -> None:
         self._nodes[entity.id] = entity
@@ -188,3 +189,19 @@ class MemoryGraph:
                 self.add_edge(Edge(entity.id, n_i.id, EdgeType.ASSOCIATION, c_s))
     def associations(self, entity_id: UUID) -> set[Edge]:
         return {e for e in self._edges.values() if e.edge_type == EdgeType.ASSOCIATION and (e.source == entity_id or e.target == entity_id)}
+    def update_frontier(self, changed: set[UUID]) -> set[UUID]:
+        frontier = changed.copy()
+
+        for e in changed:
+            frontier.update(e_n.target for e_n in self.outgoing(e))
+            for edge in self.associations(e):
+                frontier.update((edge.source, edge.target))
+        return frontier
+    def mark_dirty(self, changed: set[UUID]) -> None:
+        self.dirty_nodes.update(self.update_frontier(changed))
+
+    def dirty_nodes(self) -> set[UUID]:
+        return self._nodes
+
+    def mark_clean(self, entity_id: UUID) -> None:
+        self._nodes.pop(entity_id)
