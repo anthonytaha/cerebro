@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -198,10 +199,41 @@ class MemoryGraph:
                 frontier.update((edge.source, edge.target))
         return frontier
     def mark_dirty(self, changed: set[UUID]) -> None:
-        self.dirty_nodes.update(self.update_frontier(changed))
+        self._dirty.update(self.update_frontier(changed))
 
     def dirty_nodes(self) -> set[UUID]:
-        return self._nodes
+        return self._dirty.copy()
 
     def mark_clean(self, entity_id: UUID) -> None:
-        self._nodes.pop(entity_id)
+        self._dirty.discard(entity_id)
+
+    def nearest_neighbors(
+        self,
+        embedding: tuple[float, ...],
+        k: int = 5,
+        exclude_id: UUID | None = None
+    ) -> list[tuple[Entity, float]]:
+        if k <= 0:
+            raise ValueError("k must be positive")
+        neighbors:list[tuple[Entity, float]] = []
+
+        for node in self._nodes.values():
+            if node.embedding is None or exclude_id == node.id:
+                continue
+            neighbors.append((node,cosine_similarity(embedding,node.embedding)))
+        neighbors.sort(key=lambda pair: pair[1], reverse=True)
+        return neighbors[:k]
+    def detect_conflicts(
+        self,
+        entity: Entity,
+        assessor: Callable[[Entity, Entity], bool],
+        k: int = 5,
+    ) -> list[Entity]:
+        if entity.embedding is None:
+            raise ValueError("Entity doesn't have an embedding.")
+        conflicting_neighbors: list[Entity] = []
+        neighbors = self.nearest_neighbors(entity.embedding, k, entity.id)
+        for candidate , _ in neighbors:
+            if assessor(entity, candidate):
+                conflicting_neighbors.append(candidate)
+        return conflicting_neighbors
