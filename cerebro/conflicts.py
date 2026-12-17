@@ -1,0 +1,69 @@
+"""Pairwise conflict classifications and decisions across multiple targets."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, UTC
+from enum import StrEnum
+from math import isclose
+from uuid import UUID, uuid4
+
+from .models import Entity
+
+
+class ConflictType(StrEnum):
+    NUMERICAL = "numerical"
+    SEMANTIC = "semantic"
+    LOGICAL = "logical"
+    NONE = "none"
+    UNCERTAIN = "uncertain"
+
+
+class Resolution(StrEnum):
+    UPDATE = "update"
+    REJECT = "reject"
+    REVIEW = "review"
+
+
+@dataclass(frozen=True)
+class ConflictRecord:
+    id: UUID = field(default_factory=uuid4, init=False)
+    incoming: Entity
+    exising: Entity
+    conflict_type: ConflictType
+    resoltuion: Resolution
+    detected_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+ConflictAssessor = Callable[[Entity, Entity], ConflictType]
+
+
+def resolve_conflict(
+    incoming: Entity, existing: Entity, c_type: ConflictType
+) -> Resolution:
+    """Send uncertain contradictions and confidence ties for review."""
+    if c_type is ConflictType.UNCERTAIN or isclose(
+        incoming.confidence, existing.confidence
+    ):
+        return Resolution.REVIEW
+    if incoming.confidence < existing.confidence:
+        return Resolution.REJECT
+    return Resolution.UPDATE
+
+
+def reconcile_resolutions(
+    assessments: dict[UUID, Resolution],
+) -> tuple[Resolution, UUID | None]:
+    """Only a single match identifies a target. Multiple matches require review
+    unless every comparison rejects the incoming entity.
+    """
+    if not assessments:
+        return Resolution.UPDATE, None
+
+    if len(assessments) == 1:
+        key, resolution = next(iter(assessments.items()))
+        return resolution, key
+
+    if set(assessments.values()) == {Resolution.REJECT}:
+        return Resolution.REJECT, None
+
+    return Resolution.REVIEW, None

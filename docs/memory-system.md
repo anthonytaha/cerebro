@@ -15,7 +15,7 @@ Cerebro is a reusable Python library. It records evidence, maintains structured 
 Use one `Observation` per message. Set `context_id` to its ID on each extracted entity. Call `link_message()` once the entire group is in the graph so the hub is independent of insertion order.
 
 ```python
-from main import Entity, MemoryGraph, MemoryType, Observation
+from cerebro import Entity, MemoryGraph, MemoryType, Observation
 
 graph = MemoryGraph()
 message = Observation("I moved to Paris with my sister Emma.", "chat")

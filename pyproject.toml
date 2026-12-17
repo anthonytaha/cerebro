@@ -1,0 +1,14 @@
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "cerebro"
+version = "0.1.0"
+description = "In-memory graphs and beliefs for long-term agent memory"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.uv.build-backend]
+module-root = ""
+source-include = ["tests/*.py", "docs/memory-system.md", "main.py", "prompts.py"]
