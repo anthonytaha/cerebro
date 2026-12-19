@@ -14,6 +14,25 @@ class ConflictTests(unittest.TestCase):
         self.graph.add_entity(self.paris)
         self.graph.mark_clean(self.paris.id)
 
+    def test_assessment_keeps_each_classification_without_repeating_calls(self):
+        other = Entity("May live in Nice", MemoryType.PERSONA, 0.8, (0, 1))
+        self.graph.add_entity(other)
+        assess = Mock(side_effect=[ConflictType.UNCERTAIN, ConflictType.SEMANTIC])
+
+        detected, decisions = self.graph._assess_conflicts(self.lyon, assess)
+
+        self.assertEqual(
+            detected,
+            [(other, ConflictType.UNCERTAIN), (self.paris, ConflictType.SEMANTIC)],
+        )
+        self.assertEqual(
+            decisions, {other.id: Resolution.REVIEW, self.paris.id: Resolution.UPDATE}
+        )
+        self.assertEqual(
+            assess.call_args_list, [call(self.lyon, other), call(self.lyon, self.paris)]
+        )
+        self.assertFalse(self.graph.conflict_records())
+
     def test_correction_and_retry_keep_one_active_fact(self):
         assess = Mock(return_value=ConflictType.SEMANTIC)
         self.assertEqual(self.graph.ingest(self.lyon, assess), Resolution.UPDATE)
@@ -43,6 +62,24 @@ class ConflictTests(unittest.TestCase):
         )
         self.assertEqual(self.graph.get_entity(self.paris.id), self.paris)
         self.assertEqual(self.graph.history(self.paris.id), ())
+
+    def test_same_id_change_without_contradiction_queues_one_review(self):
+        incoming = replace(self.paris, confidence=0.8)
+        assess = Mock(return_value=ConflictType.NONE)
+
+        self.assertEqual(self.graph.ingest(incoming, assess), Resolution.REVIEW)
+        self.assertEqual(self.graph.ingest(incoming, assess), Resolution.REVIEW)
+
+        assess.assert_called_once_with(incoming, self.paris)
+        reviews = self.graph.pending_reviews()
+        self.assertEqual(len(reviews), 1)
+        self.assertEqual(reviews, self.graph.conflict_records())
+        self.assertEqual(reviews[0].existing, self.paris)
+        self.assertEqual(reviews[0].incoming, incoming)
+        self.assertIs(reviews[0].conflict_type, ConflictType.NONE)
+        self.assertEqual(self.graph.get_entity(self.paris.id), self.paris)
+        self.assertEqual(self.graph.history(self.paris.id), ())
+        self.assertEqual(self.graph.dirty_nodes(), set())
 
     def test_tie_and_uncertainty_leave_the_graph_unchanged(self):
         tie = replace(self.lyon, confidence=self.paris.confidence)

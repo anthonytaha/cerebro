@@ -5,7 +5,13 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from . import conflicts
-from .conflicts import ConflictAssessor, ConflictType, Resolution
+from .conflicts import (
+    ConflictAssessor,
+    ConflictRecord,
+    ConflictType,
+    Resolution,
+    ReviewDecision,
+)
 from .models import Edge, EdgeType, Entity, HyperEdge, MemoryType, Observation
 
 _IngestionKey = tuple[UUID, UUID | None, MemoryType, str, float, tuple[float, ...]]
@@ -47,6 +53,8 @@ class MemoryGraph:
         self._processed_entities: dict[
             _IngestionKey, tuple[Resolution, UUID | None]
         ] = {}
+        self._conflict_records: list[ConflictRecord] = []
+        self._review_decisions: dict[_IngestionKey, ReviewDecision] = {}
 
     def add_entity(self, entity: Entity) -> None:
         if entity.id in self._nodes:
@@ -278,10 +286,8 @@ class MemoryGraph:
         assessor: ConflictAssessor,
         k: int = 5,
     ) -> dict[UUID, Resolution]:
-        return {
-            candidate.id: self.resolve_conflict(entity, candidate, c_type)
-            for candidate, c_type in self.detect_conflicts(entity, assessor, k)
-        }
+        _, assessments = self._assess_conflicts(entity, assessor, k)
+        return assessments
 
     def reconcile_resolutions(
         self, assessments: dict[UUID, Resolution]
@@ -309,12 +315,15 @@ class MemoryGraph:
             self._processed_entities[key] = Resolution.UPDATE, existing.id
             return Resolution.UPDATE
 
-        assessments = self.assess_ingestion(entity=entity, assessor=assessor, k=k)
+        detected, assessments = self._assess_conflicts(
+            entity=entity, assessor=assessor, k=k
+        )
         resolution, target_id = self.reconcile_resolutions(assessments)
         if resolution is Resolution.UPDATE:
             if existing is not None and target_id != entity.id:
                 # The incoming UUID is occupied and the assessor did not match it.
                 resolution = Resolution.REVIEW
+                detected.append((existing, ConflictType.NONE))
             elif target_id is None:
                 self.add_entity(entity)
                 target_id = entity.id
@@ -323,4 +332,37 @@ class MemoryGraph:
 
         # Only record completed decisions so a failed assessment or write can retry.
         self._processed_entities[key] = resolution, target_id
+        for candidate, conflict_type in detected:
+            self._conflict_records.append(
+                ConflictRecord(
+                    incoming=entity,
+                    existing=candidate,
+                    conflict_type=conflict_type,
+                    resolution=resolution,
+                )
+            )
         return resolution
+
+    def conflict_records(self) -> tuple[ConflictRecord, ...]:
+        return tuple(self._conflict_records)
+
+    def _assess_conflicts(
+        self, entity: Entity, assessor: ConflictAssessor, k: int = 5
+    ) -> tuple[list[tuple[Entity, ConflictType]], dict[UUID, Resolution]]:
+        """Keep the original candidates and classifications alongside their decisions."""
+        detected = self.detect_conflicts(entity, assessor, k)
+        assessments = {
+            candidate.id: self.resolve_conflict(entity, candidate, c_type)
+            for candidate, c_type in detected
+        }
+        return detected, assessments
+
+    def pending_reviews(self) -> tuple[ConflictRecord, ...]:
+        return tuple(
+            record
+            for record in self._conflict_records
+            if record.resolution is Resolution.REVIEW
+        )
+
+    def review_decisions(self):
+        return tuple(self._review_decisions.values())

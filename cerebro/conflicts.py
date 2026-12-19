@@ -28,10 +28,23 @@ class Resolution(StrEnum):
 class ConflictRecord:
     id: UUID = field(default_factory=uuid4, init=False)
     incoming: Entity
-    exising: Entity
+    existing: Entity
     conflict_type: ConflictType
-    resoltuion: Resolution
+    resolution: Resolution
     detected_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass(frozen=True)
+class ReviewDecision:
+    record_id: UUID
+    resolution: Resolution
+    resolved_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def __post_init__(self):
+        if self.resolution is Resolution.REVIEW:
+            raise ValueError(
+                "Review Decisions only accept UPDATE and REJECT resolutions."
+            )
 
 
 ConflictAssessor = Callable[[Entity, Entity], ConflictType]
